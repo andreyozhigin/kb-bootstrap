@@ -123,7 +123,7 @@ def test_validate_reports_version_once_on_success_and_failure():
             assert "title must be a string" in stdout
         assert stdout.startswith(
             f"Validator: kb-bootstrap {kb_bootstrap.__version__}\n\n"
-            "=== Canonical OKF v0.2 Profile Validation ===\n"
+            "=== Canonical OKF v0.3 Profile Validation ===\n"
         )
         assert stdout.count(f"Validator: kb-bootstrap {kb_bootstrap.__version__}") == 1
         for section in (

@@ -1,4 +1,4 @@
-"""Read-only validation for the kb-bootstrap canonical OKF v0.2 profile."""
+"""Read-only validation for the kb-bootstrap canonical OKF v0.3 profile."""
 
 from __future__ import annotations
 
@@ -215,7 +215,7 @@ def validate_canonical_profile(
         )
 
     lines = [
-        "=== Canonical OKF v0.2 Profile Validation ===",
+        "=== Canonical OKF v0.3 Profile Validation ===",
         f"Concept files: {concept_count}",
         "Reserved/index files: excluded",
         "Raw and lesson directories: excluded",
