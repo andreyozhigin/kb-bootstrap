@@ -13,7 +13,7 @@ from typing import Dict, List, NamedTuple, Optional, Tuple, Union
 import yaml
 
 from .canonical_profile import (IGNORED_DIRS, RESERVED_FILENAMES, _StringScalarLoader,
-    _traverses_symlink, canonical_metadata_errors)
+    _traverses_symlink, canonical_metadata_errors, canonical_metadata_warnings)
 from .canonical_graph_export import _inside, _relative_input
 
 
@@ -145,11 +145,11 @@ def build_published_bundle(canonical_root: Union[str, Path]) -> Tuple[bytes, str
             relative = candidate.relative_to(root).as_posix()
             if candidate.is_symlink():
                 errors.append(f"{relative}: symlinked directory is not allowed")
-            elif name.casefold() not in ignored:
+            elif name.casefold() not in ignored and not name.startswith("."):
                 retained.append(name)
         directories[:] = retained
         for name in sorted(filenames):
-            if not name.casefold().endswith(".md"):
+            if name.startswith(".") or not name.casefold().endswith(".md"):
                 continue
             path = current / name
             relative = path.relative_to(root).as_posix()
@@ -178,6 +178,7 @@ def build_published_bundle(canonical_root: Union[str, Path]) -> Tuple[bytes, str
                     errors.append(f"{relative}: {error or 'missing exact YAML frontmatter'}")
                     continue
                 errors.extend(f"{relative}: {message}" for message in canonical_metadata_errors(metadata))
+                warnings.extend(f"{relative}: {message}" for message in canonical_metadata_warnings(metadata))
                 kind = "concept"
             members.append(_Member(path, relative, content, identity, kind))
     errors.sort()

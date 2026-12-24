@@ -94,9 +94,10 @@ def analyze_graph(
             continue
         dirs[:] = [
             directory for directory in dirs
-            if directory.casefold() not in ignored or directory.casefold() in evidence_dirs
+            if not directory.startswith(".")
+            and (directory.casefold() not in ignored or directory.casefold() in evidence_dirs)
         ]
-        for filename in files:
+        for filename in (name for name in files if not name.startswith(".")):
             if not filename.casefold().endswith(".md"):
                 continue
             absolute = Path(root) / filename

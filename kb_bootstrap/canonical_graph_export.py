@@ -11,8 +11,11 @@ from typing import Dict, List, NamedTuple, Optional, Set, Tuple, Union
 from urllib.parse import unquote, urlsplit
 
 from .canonical_profile import (
+    NO_FRONTMATTER,
     _StringScalarLoader,
     _concept_files,
+    _frontmatter,
+    not_a_concept_reason,
     _traverses_symlink,
     canonical_metadata_errors,
     validate_canonical_profile,
@@ -158,6 +161,7 @@ def _local_target(
     source: str,
     canonical_root: Path,
     node_paths: Set[str],
+    non_concepts: Set[str],
 ) -> Tuple[Optional[Tuple[str, Optional[str]]], str]:
     destination = raw[1:-1] if raw.startswith("<") and raw.endswith(">") else raw
     if not destination or destination.startswith("#"):
@@ -194,6 +198,8 @@ def _local_target(
         relative = resolved.relative_to(canonical_root).as_posix()
     except ValueError:
         return None, "local link target escapes the canonical root"
+    if relative in non_concepts:
+        return None, ""  # Valid link, but not a graph edge (section 6.1).
     if relative not in node_paths:
         return None, "local Markdown link target is not an exported concept"
     fragment = parsed.fragment if parsed.fragment else None
@@ -218,8 +224,13 @@ def build_canonical_graph(
         return b"", "\n".join(lines), False
 
     documents: Dict[str, _Document] = {}
+    non_concepts: Set[str] = set()
     for concept in concept_files:
         relative = concept.relative_to(root.resolve()).as_posix()
+        metadata, reason = _frontmatter(concept)
+        if reason == NO_FRONTMATTER or (not reason and not_a_concept_reason(metadata)):
+            non_concepts.add(relative)
+            continue
         document, error = _read_document(concept)
         if error or document is None:
             return b"", f"RESULT: BLOCKED ({relative}: {error})", False
@@ -236,7 +247,9 @@ def build_canonical_graph(
         raw_targets, syntax_errors = _link_destinations(documents[source].body)
         errors.extend(f"{source}: {error}" for error in syntax_errors)
         for raw_target in raw_targets:
-            target, error = _local_target(raw_target, source, root.resolve(), node_paths)
+            target, error = _local_target(
+                raw_target, source, root.resolve(), node_paths, non_concepts
+            )
             if error:
                 errors.append(f"{source}: {error}")
             elif target is not None:

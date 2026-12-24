@@ -1,0 +1,107 @@
+"""OKF v0.3 behaviour adopted by ADR-057, on synthetic bundles."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from kb_bootstrap.canonical_graph_export import build_canonical_graph
+from kb_bootstrap.canonical_profile import validate_canonical_profile
+from kb_bootstrap.canonical_provenance import validate_canonical_provenance
+from kb_bootstrap.graph_linter import validate as validate_graph
+from kb_bootstrap.published_bundle_export import build_published_bundle
+
+
+def concept(frontmatter="", body=""):
+    return "---\ntype: Concept\n" + frontmatter + "---\n" + body
+
+
+class OkfTestCase(unittest.TestCase):
+    def bundle(self, files):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name).resolve()
+        for name, content in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        return root
+
+
+class ToleranceTests(OkfTestCase):
+    def check(self, frontmatter):
+        root = self.bundle({"c.md": concept(frontmatter)})
+        profile, profile_ok = validate_canonical_profile(root)
+        provenance, provenance_ok = validate_canonical_provenance(root)
+        return profile_ok and provenance_ok, profile + "\n" + provenance
+
+    def test_tolerated_forms_pass_without_warnings(self):
+        for frontmatter in (
+            "stale_after: 2027-01-01\nverified: {by: 'human:a', at: '2027-01-01'}\n",
+            "verified: {by: 'team:finance-fpa', at: '2026-01-01T00:00:00Z'}\n",
+            "generated: {by: 'service:bot'}\n",
+            "sources: {resource: a.md}\n",
+            "sources: [{resource: all queries in project X}]\n",
+            "sources: [{resource: 'my%20notes.md'}]\n",
+            "tags: finance\n",
+            "title:\ntags: []\nstatus: ''\ngenerated:\nsources:\n",
+            "x-acme-owner: a\n",
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                valid, report = self.check(frontmatter)
+                self.assertTrue(valid, report)
+                self.assertNotIn("WARNINGS", report)
+
+    def test_ignored_entries_and_unknown_status_warn(self):
+        for frontmatter, expected in (
+            ("status: archived\n", "not treated as stable"),
+            ("verified: [{by: 'human:a'}]\n", "verified event 1.at is missing"),
+            ("generated: {}\n", "generated.by is missing"),
+            ("sources: [{title: x}]\n", "source 1.resource is missing"),
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                valid, report = self.check(frontmatter)
+                self.assertTrue(valid, report)
+                self.assertIn(expected, report)
+
+    def test_safety_rules_still_fail(self):
+        for frontmatter in (
+            "sources: [{resource: ../outside.md}]\n",
+            "sources: [{resource: /../outside.md}]\n",
+            "sources: [{resource: '%2e%2e/outside.md'}]\n",
+            "sources: [{resource: 'C:/private.md'}]\n",
+            "sources: [{resource: 'file:///private'}]\n",
+            "sources: [{resource: 'token=abc'}]\n",
+            "sources: [{resource: 'see the file in /home/me'}]\n",
+            "generated: {by: 'password:hunter2'}\n",
+            "generated: {by: 'mailto:a@example.com'}\n",
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                valid, report = self.check(frontmatter)
+                self.assertFalse(valid, report)
+
+    def test_non_concepts_and_dot_paths(self):
+        root = self.bundle({
+            "a.md": concept(body="[readme](README.md)\n"),
+            "README.md": "# Readme\n",
+            "notes.md": "---\ntitle: x\n---\n",
+            ".obsidian/n.md": "no frontmatter\n",
+        })
+        report, valid = validate_canonical_profile(root)
+        self.assertTrue(valid, report)
+        self.assertIn("Concept files: 1", report)
+        self.assertIn("WARNINGS (2)", report)
+        self.assertNotIn(".obsidian", report)
+        data, export_report, exported = build_canonical_graph(root)
+        self.assertTrue(exported, export_report)
+        self.assertNotIn(b"README.md\"", data)
+        # Publication stays stricter than conformance.
+        self.assertFalse(build_published_bundle(root)[2])
+
+    def test_byte_order_mark_and_unclosed_block_still_fail(self):
+        for content in ("\ufeff" + concept(), "---\ntype: Concept\n"):
+            with self.subTest(content=content):
+                root = self.bundle({"c.md": content})
+                self.assertFalse(validate_canonical_profile(root)[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
