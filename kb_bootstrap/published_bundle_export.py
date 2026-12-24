@@ -95,10 +95,9 @@ def _reserved_result(relative: str, content: bytes, root: bool):
         errors.append(f"{relative}: {error}")
     elif filename == "index.md" and root and has_frontmatter:
         version = metadata.get("okf_version")
-        if version is not None and version != "0.2":
-            errors.append(f"{relative}: okf_version must be the string 0.2")
-        if any(key != "okf_version" for key in metadata):
-            warnings.append(f"{relative}: root index has unknown metadata")
+        # Other root keys (title, description, license, extensions) are allowed.
+        if version is not None and version not in ("0.2", "0.3"):
+            errors.append(f'{relative}: okf_version must be the string "0.2" or "0.3"')
     elif has_frontmatter:
         errors.append(f"{relative}: reserved file must not have frontmatter")
     visible = _visible_lines(content)

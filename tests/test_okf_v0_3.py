@@ -105,3 +105,32 @@ class ToleranceTests(OkfTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RootIndexTests(OkfTestCase):
+    def publish(self, frontmatter):
+        root = self.bundle({
+            "index.md": "---\n" + frontmatter + "---\n# Index\n",
+            "c.md": concept(),
+        })
+        _, report, ok = build_published_bundle(root)
+        return ok, report
+
+    def test_supported_versions_and_root_metadata_publish_cleanly(self):
+        for frontmatter in (
+            "okf_version: '0.2'\n",
+            "okf_version: '0.3'\n",
+            "okf_version: '0.3'\ntitle: T\ndescription: D\nlicense: CC-BY-4.0\nx-acme-owner: a\n",
+            "title: T\n",
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                ok, report = self.publish(frontmatter)
+                self.assertTrue(ok, report)
+                self.assertNotIn("root index", report)
+
+    def test_unsupported_version_blocks_publication(self):
+        for frontmatter in ("okf_version: '0.4'\n", "okf_version: '1.0'\n"):
+            with self.subTest(frontmatter=frontmatter):
+                ok, report = self.publish(frontmatter)
+                self.assertFalse(ok, report)
+                self.assertIn("okf_version must be the string", report)

@@ -37,7 +37,7 @@ Errors fail validation. Warnings are listed and do not fail it. OKF v0.3 toleran
 
 ### Published bundle
 
-The root `index.md` may declare `okf_version` `"0.2"` or `"0.3"`, or none, with any other keys. Publication stays stricter than conformance: a non-reserved Markdown file that is not a concept still blocks, so that agent instructions or drafts are not published by accident. The archive remains Markdown-only.
+The root `index.md` may declare `okf_version` `"0.2"` or `"0.3"`, or none, with any other keys. Publication stays stricter than conformance: a non-reserved Markdown file that is not a concept still blocks, so that agent instructions or drafts are not published by accident. Another declared version also blocks: v0.3 asks consumers not to refuse such a bundle, but publication is a producer gate and does not release what it cannot check. The archive remains Markdown-only.
 
 ### Trust tiers
 
