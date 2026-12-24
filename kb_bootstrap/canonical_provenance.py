@@ -33,6 +33,8 @@ DRIVE_PATTERN = re.compile(r"^[A-Za-z]:[/\\]")
 INVALID_PERCENT_PATTERN = re.compile(r"%(?![0-9A-Fa-f]{2})")
 DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SCHEME_ACTOR_PATTERN = re.compile(r"^(?P<scheme>[A-Za-z][A-Za-z0-9+._-]+):[^\s/\\][^\s\\]*$")
+PROSE_URI_PATTERN = re.compile(r"^(?:[A-Za-z]:|[A-Za-z][A-Za-z0-9+.-]*:\S)")
+UNSAFE_ACTOR_ID_PATTERN = re.compile(r"//|:/|:[^@]*@")
 URI_SCHEMES = {"data", "file", "ftp", "http", "https", "mailto", "ssh", "tel", "urn"}
 CREDENTIAL_WORD_PATTERN = re.compile(
     r"(?i)(token|password|secret|api[_-]?key|authorization)\s*[:=]"
@@ -156,7 +158,10 @@ def _safe_okf_actor(value: object) -> bool:
         return True
     match = SCHEME_ACTOR_PATTERN.fullmatch(value)
     return bool(
-        match and value.isprintable() and match.group("scheme").lower() not in URI_SCHEMES
+        match
+        and value.isprintable()
+        and match.group("scheme").lower() not in URI_SCHEMES
+        and not UNSAFE_ACTOR_ID_PATTERN.search(value)
     )
 
 
@@ -194,7 +199,11 @@ def _safe_resource(value: object, source_dir: str = "") -> bool:
         return False
     if any(ord(character) < 32 or ord(character) == 127 for character in value):
         return False
+    if CREDENTIAL_WORD_PATTERN.search(unquote(value)):
+        return False
     if any(character.isspace() for character in value):
+        if PROSE_URI_PATTERN.match(value):
+            return False
         # Prose without path separators is a scope descriptor, not a path.
         if "/" in value or "\\" in value or CREDENTIAL_WORD_PATTERN.search(value):
             return False
@@ -301,7 +310,12 @@ def _verified_findings(value: object) -> Findings:
     for position, event in enumerate(_as_list(value), start=1):
         label = f"verified event {position}"
         if not isinstance(event, dict):
-            warnings.append(f"{label} is not a mapping; ignored")
+            if isinstance(event, (dict, list)) or (
+                isinstance(event, str) and event and not _safe_okf_actor(event)
+            ):
+                errors.append(f"{label} is unsafe")
+            else:
+                warnings.append(f"{label} is not a mapping; ignored")
             continue
         for key in ("by", "at"):
             if is_empty(event.get(key)):
@@ -335,14 +349,18 @@ def _sources_findings(value: object, source_dir: str) -> Findings:
     for position, source in enumerate(_as_list(value), start=1):
         label = f"source {position}"
         if not isinstance(source, dict):
-            warnings.append(
-                f"{label} must be a mapping; ignored; use a resource key, e.g. {{resource: /docs/source.md}}"
-            )
+            if isinstance(source, list) or (
+                isinstance(source, str) and source and not _safe_resource(source, source_dir)
+            ):
+                errors.append(f"{label} is unsafe")
+            else:
+                warnings.append(
+                    f"{label} must be a mapping; ignored; use a resource key, e.g. {{resource: /docs/source.md}}"
+                )
             continue
         if is_empty(source.get("resource")):
             warnings.append(f"{label}.resource is missing; entry ignored")
-            continue
-        if not _safe_resource(source.get("resource"), source_dir):
+        elif not _safe_resource(source.get("resource"), source_dir):
             errors.append(f"{label}.resource is unsafe")
         if not is_empty(source.get("author")) and not _safe_okf_actor(source["author"]):
             errors.append(f"{label}.author is unsafe")

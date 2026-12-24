@@ -1,5 +1,6 @@
 """OKF v0.3 behaviour adopted by ADR-057, on synthetic bundles."""
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from kb_bootstrap.canonical_graph_export import build_canonical_graph
 from kb_bootstrap.canonical_profile import validate_canonical_profile
 from kb_bootstrap.canonical_provenance import validate_canonical_provenance
 from kb_bootstrap.graph_linter import validate as validate_graph
+from kb_bootstrap.okf_paths import reference_link_targets, resolve
 from kb_bootstrap.published_bundle_export import build_published_bundle
 
 
@@ -134,3 +136,50 @@ class RootIndexTests(OkfTestCase):
                 ok, report = self.publish(frontmatter)
                 self.assertFalse(ok, report)
                 self.assertIn("okf_version must be the string", report)
+
+
+class ReviewRegressionTests(OkfTestCase):
+    def check(self, frontmatter):
+        root = self.bundle({"c.md": concept(frontmatter)})
+        report, ok = validate_canonical_provenance(root)
+        return ok, report
+
+    def test_unsafe_values_fail_even_where_an_entry_is_ignored_or_relaxed(self):
+        for frontmatter in (
+            "sources: ['C:\\Users\\a\\secret.txt']\n",
+            "sources: ['\\\\server\\share\\x']\n",
+            "sources: [{author: 'https://u:pw@host', title: x}]\n",
+            "sources: [[token=abc]]\n",
+            "verified: 'https://u:pw@host'\n",
+            "sources: [{resource: 'docs/password%3Dhunter2'}]\n",
+            "sources: [{resource: 'D:secret plan.xlsx'}]\n",
+            "sources: [{resource: 'javascript:alert(1) x'}]\n",
+            "sources: [{resource: 'mailto:a@example.com hi'}]\n",
+            "generated: {by: 'jdbc:postgresql://admin:hunter2@db/x'}\n",
+            "generated: {by: 'sftp:u:pw@host'}\n",
+            "generated: {by: 'xx:C:/Users/a/key'}\n",
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                ok, report = self.check(frontmatter)
+                self.assertFalse(ok, report)
+                self.assertNotIn("hunter2", report)
+
+    def test_drive_segments_and_oversized_paths_are_not_probed(self):
+        for value in ("./C:/Windows/win.ini", "C%3A/Windows/win.ini", "/C:/Windows/win.ini"):
+            self.assertIsNone(resolve(value, ""), value)
+        self.assertIsNone(resolve("a/" * 4000, ""))
+        _, report = self.check("resource: '/C:/Windows/win.ini'\n")
+        self.assertIn("resource points outside the bundle or is unsafe", report)
+
+    def test_unclosed_brackets_are_scanned_quickly(self):
+        started = time.monotonic()
+        reference_link_targets("[a\n" * 20000 + "[r]: x.md\n")
+        self.assertLess(time.monotonic() - started, 3)
+
+    def test_bad_yaml_tags_are_reported_not_raised(self):
+        for value in ("!!int abc", "!!bool abc", "!!timestamp abc", "[" * 3000):
+            with self.subTest(value=value[:20]):
+                root = self.bundle({"c.md": concept("x: " + value + "\n")})
+                validate_graph(root)
+                _, ok = validate_canonical_profile(root)
+                self.assertFalse(ok)

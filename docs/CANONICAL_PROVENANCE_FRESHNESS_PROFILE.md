@@ -77,6 +77,8 @@ Resources may be public `http`/`https` URLs without credentials and with a hostn
 
 Path fields (see the profile) resolve from the containing file, or from the canonical root when they start with `/`. A target that is missing is a warning; the check only tests existence inside the root and follows no symlinks. A bare path that exists only from the root is reported as a fallback to fix. `superseded_by` without `status: deprecated` is a warning.
 
+Path fields longer than 1024 characters or 64 segments, and segments that look like a drive (`C:`), are not looked up and are reported as unsafe. Ignored entries still pass the safety rules: an ignored string, list or field with an unsafe value fails.
+
 ### Actors
 
 An actor is a plain label or `<scheme>:<id>` (`human:`, `team:`, `service:`). URI schemes, URLs, local paths and secret-like values fail.

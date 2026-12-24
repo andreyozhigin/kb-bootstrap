@@ -9,12 +9,15 @@ from urllib.parse import unquote
 
 from .canonical_profile import _frontmatter, _traverses_symlink
 
+MAX_PATH_LENGTH = 1024
+MAX_PATH_SEGMENTS = 64
+DRIVE_SEGMENT_PATTERN = re.compile(r"^[A-Za-z]:")
 SCHEME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 DEFINITION_PATTERN = re.compile(
-    r"^ {0,3}\[(?!\^)([^\]]+)\]:[ \t]*(<[^>]*>|\S+)", re.MULTILINE
+    r"^ {0,3}\[(?!\^)([^\[\]\n]+)\]:[ \t]*(<[^>]*>|\S+)", re.MULTILINE
 )
-FULL_REFERENCE_PATTERN = re.compile(r"(?<!!)\[([^\]]*)\]\[([^\]]*)\]")
-SHORTCUT_PATTERN = re.compile(r"(?<![!\]])\[([^\]]+)\](?![\[(:])")
+FULL_REFERENCE_PATTERN = re.compile(r"(?<!!)\[([^\[\]]*)\]\[([^\[\]]*)\]")
+SHORTCUT_PATTERN = re.compile(r"(?<![!\]])\[([^\[\]]+)\](?![\[(:])")
 
 
 def path_fields(metadata: Dict[str, object]) -> List[Tuple[str, str]]:
@@ -47,10 +50,15 @@ def resolve(value: str, source_dir: str) -> Optional[str]:
     reference = value.split("#", 1)[0]
     if not reference or "\\" in reference or "\x00" in reference:
         return None
+    if len(reference) > MAX_PATH_LENGTH or reference.count("/") >= MAX_PATH_SEGMENTS:
+        return None
     stack = [] if reference.startswith("/") else [p for p in source_dir.split("/") if p]
     for raw in reference.split("/"):
         part = unquote(raw)
         if "/" in part or "\\" in part or "\x00" in part or (part != raw and part in (".", "..")):
+            return None
+        # A drive segment would make pathlib leave the root on Windows.
+        if DRIVE_SEGMENT_PATTERN.match(part):
             return None
         if part in ("", "."):
             continue

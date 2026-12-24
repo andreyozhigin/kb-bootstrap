@@ -94,6 +94,9 @@ def _frontmatter(path: Path) -> Tuple[Dict[str, object], str]:
         parsed = yaml.load("\n".join(frontmatter_lines), Loader=_StringScalarLoader)
     except yaml.YAMLError as error:
         return {}, _yaml_error_diagnostic(error, len(frontmatter_lines))
+    except (AttributeError, KeyError, RecursionError, ValueError):
+        # PyYAML raises these for bad explicit tags and very deep nesting.
+        return {}, "invalid YAML frontmatter"
     if not isinstance(parsed, dict):
         return {}, "frontmatter must be a mapping"
     return parsed, ""
