@@ -20,6 +20,7 @@ from .canonical_profile import (
     is_empty,
     not_a_concept_reason,
 )
+from .okf_paths import declared_version, exists_inside, is_path, path_fields, resolve
 
 MAX_TIMESTAMP_LENGTH = 128
 TIMESTAMP_PATTERN = re.compile(
@@ -352,6 +353,29 @@ def _sources_findings(value: object, source_dir: str) -> Findings:
     return errors, warnings
 
 
+def _path_warnings(
+    root: Path, metadata: Dict[str, object], source_dir: str, version: Optional[str]
+) -> List[str]:
+    """Report path fields that do not resolve; never open them or echo values."""
+    warnings: List[str] = []
+    for label, value in path_fields(metadata):
+        if not is_path(value):
+            continue
+        target = resolve(value, source_dir)
+        if exists_inside(root, target):
+            continue
+        if not value.startswith("/") and exists_inside(root, resolve(value, "")):
+            fallback = " (v0.2 fallback)" if version in (None, "0.1", "0.2") else ""
+            warnings.append(f"{label} resolves only from the bundle root{fallback}; write a leading /")
+        elif target is None:
+            warnings.append(f"{label} points outside the bundle or is unsafe")
+        else:
+            warnings.append(f"{label} does not resolve")
+    if not is_empty(metadata.get("superseded_by")) and metadata.get("status") != "deprecated":
+        warnings.append("superseded_by has no meaning without status: deprecated")
+    return warnings
+
+
 def validate_canonical_provenance(
     base_dir: Union[str, Path], now: Optional[object] = None
 ) -> Tuple[str, bool]:
@@ -389,6 +413,7 @@ def validate_canonical_provenance(
 
     warnings: List[str] = []
     concept_count = 0
+    version = declared_version(root)
     for concept in concept_files:
         relative = concept.relative_to(root).as_posix()
         source_dir = relative.rpartition("/")[0]
@@ -405,6 +430,10 @@ def validate_canonical_provenance(
         if not_a_concept_reason(metadata):
             continue
         concept_count += 1
+        warnings.extend(
+            f"{relative}: {warning}"
+            for warning in _path_warnings(root, metadata, source_dir, version)
+        )
 
         if not is_empty(metadata.get("usage_window")):
             errors.extend(

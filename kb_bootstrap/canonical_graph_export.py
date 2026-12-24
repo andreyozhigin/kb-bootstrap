@@ -21,6 +21,7 @@ from .canonical_profile import (
     validate_canonical_profile,
 )
 from .markdown_fences import without_fenced_code
+from .okf_paths import is_path, path_fields, reference_link_targets, resolve
 
 import yaml
 
@@ -31,13 +32,14 @@ ENCODED_UNSAFE_PATTERN = re.compile(
 )
 DRIVE_PATTERN = re.compile(r"^[A-Za-z]:[/\\]")
 ARTIFACT_SCHEMA = "kb-bootstrap.canonical-graph"
-ARTIFACT_PROFILE = "kb-bootstrap.okf-v0.2-minimal"
+ARTIFACT_PROFILE = "kb-bootstrap.okf-v0.3-minimal"
 
 
 class _Document(NamedTuple):
     content: bytes
     frontmatter: str
     body: str
+    metadata: Dict[str, object]
 
 
 def _identity(path: Path) -> Tuple[int, int]:
@@ -87,7 +89,7 @@ def _read_document(path: Path) -> Tuple[Optional[_Document], str]:
     metadata_errors = canonical_metadata_errors(metadata)
     if metadata_errors:
         return None, metadata_errors[0]
-    return _Document(content, frontmatter, "\n".join(lines[end + 1 :])), ""
+    return _Document(content, frontmatter, "\n".join(lines[end + 1 :]), metadata), ""
 
 
 def _relative_input(
@@ -153,6 +155,7 @@ def _link_destinations(body: str) -> Tuple[List[str], List[str]]:
         )
         if local_candidate.casefold().split("#", 1)[0].endswith(".md"):
             errors.append("malformed local Markdown link")
+    destinations.extend(reference_link_targets(visible_body))
     return destinations, errors
 
 
@@ -254,6 +257,11 @@ def build_canonical_graph(
                 errors.append(f"{source}: {error}")
             elif target is not None:
                 edge_values.add((source, target[0], target[1]))
+        source_dir = source.rpartition("/")[0]
+        for _, value in path_fields(documents[source].metadata):
+            field_target = resolve(value, source_dir) if is_path(value) else None
+            if field_target in node_paths and field_target != source:
+                edge_values.add((source, field_target, None))
     if errors:
         errors.sort()
         lines = [f"RESULT: BLOCKED ({len(errors)} link error(s))"]
@@ -269,7 +277,7 @@ def build_canonical_graph(
     ]
     artifact = {
         "schema": ARTIFACT_SCHEMA,
-        "version": 1,
+        "version": 2,
         "profile": ARTIFACT_PROFILE,
         "nodes": nodes,
         "edges": edges,

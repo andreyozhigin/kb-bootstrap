@@ -28,7 +28,7 @@ class OkfTestCase(unittest.TestCase):
 
 class ToleranceTests(OkfTestCase):
     def check(self, frontmatter):
-        root = self.bundle({"c.md": concept(frontmatter)})
+        root = self.bundle({"c.md": concept(frontmatter), "a.md": concept(), "my notes.md": concept()})
         profile, profile_ok = validate_canonical_profile(root)
         provenance, provenance_ok = validate_canonical_provenance(root)
         return profile_ok and provenance_ok, profile + "\n" + provenance
